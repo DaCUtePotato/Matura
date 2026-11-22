@@ -279,9 +279,9 @@ impl Matrix {
             data: vec![0.; rows * columns],
         }
     }
-    pub fn get_row(&self, row: usize) -> &[f32] {
-        &self.data[row * self.columns..row * self.columns + self.columns]
-    }
+    // pub fn get_row(&self, row: usize) -> &[f32] {
+    //     &self.data[row * self.columns..row * self.columns + self.columns]
+    // }
     pub fn get(&self, row: usize, column: usize) -> f32 {
         self.data[row * self.columns + column]
     }
@@ -579,8 +579,15 @@ impl LSTM {
         let mut bias_grad_s3 = bias_grad_s1.clone();
         let mut bias_grad_t = bias_grad_s1.clone();
 
+        assert_eq!(
+            grads.rows,
+            saved_hidden_states.len(),
+            "GRAD ROWS != TIME STEPS"
+        );
+
         let mut dc_next = vec![0.; gate_size];
-        let mut a_t = grads.rows().rev().collect::<Vec<&[f32]>>()[0].to_vec(); // Reverse because attention goes from front to back and bptt from back to front
+        let rev = grads.rows().rev().collect::<Vec<&[f32]>>();
+        let mut a_t = rev[0].to_vec(); // Reverse because attention goes from front to back and bptt from back to front
         for (i, state) in saved_hidden_states.iter().rev().enumerate() {
             let c_prev = if i + 1 < saved_hidden_states.len() {
                 saved_hidden_states[saved_hidden_states.len() - i - 2]
@@ -669,7 +676,7 @@ impl LSTM {
                             &self.t.weights.transmult_head(&t, n),
                         ),
                     ),
-                    grads.get_row(i + 1),
+                    rev[i + 1],
                 )
                 .to_vec()
                 .iter()
@@ -884,7 +891,7 @@ pub struct LSTMHiddenState {
 #[derive(Debug, PartialEq, Encode, Decode)]
 
 pub struct Model {
-    memory_lane_size: usize,
+    pub memory_lane_size: usize,
     classification_head: ClassificationHead,
     lstm: LSTM,
 }

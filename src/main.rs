@@ -178,8 +178,6 @@ fn main() {
 
         let rng = &mut rand::rng();
 
-        training_set.shuffle(rng);
-
         // Create model
         let mut model = if train_continue {
             // Read and load existing model
@@ -201,6 +199,9 @@ fn main() {
             // for _ in 0..20 {
             // For graphing + information: Write lr to file
             write_to_file(LR_FILE_PATH, &current_lr.to_string());
+
+            // Shuffle training set every epoch
+            training_set.shuffle(rng);
 
             // Train the model for one epoch, i.e. once through all of the training set
             train(

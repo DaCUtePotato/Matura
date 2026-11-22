@@ -59,23 +59,12 @@ pub fn train(
         let mut all_states = Vec::with_capacity(batch_size);
         let mut all_output = Vec::with_capacity(batch_size);
         let mut all_actual = Vec::with_capacity(batch_size);
+        let a = model.memory_lane_size;
         let mut shadow_gradient = [
-            Matrix::new(
-                MEMORY_LANE_SIZE,
-                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
-            ),
-            Matrix::new(
-                MEMORY_LANE_SIZE,
-                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
-            ),
-            Matrix::new(
-                MEMORY_LANE_SIZE,
-                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
-            ),
-            Matrix::new(
-                MEMORY_LANE_SIZE,
-                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
-            ),
+            Matrix::new(a, a + training_set[0].fourier.columns),
+            Matrix::new(a, a + training_set[0].fourier.columns),
+            Matrix::new(a, a + training_set[0].fourier.columns),
+            Matrix::new(a, a + training_set[0].fourier.columns),
         ];
 
         for batch in &chunks {
