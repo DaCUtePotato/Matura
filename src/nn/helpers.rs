@@ -61,20 +61,20 @@ pub fn train(
         let mut all_actual = Vec::with_capacity(batch_size);
         let mut shadow_gradient = [
             Matrix::new(
-                &MEMORY_LANE_SIZE,
-                &(MEMORY_LANE_SIZE + training_set[0].fourier.columns),
+                MEMORY_LANE_SIZE,
+                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
             ),
             Matrix::new(
-                &MEMORY_LANE_SIZE,
-                &(MEMORY_LANE_SIZE + training_set[0].fourier.columns),
+                MEMORY_LANE_SIZE,
+                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
             ),
             Matrix::new(
-                &MEMORY_LANE_SIZE,
-                &(MEMORY_LANE_SIZE + training_set[0].fourier.columns),
+                MEMORY_LANE_SIZE,
+                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
             ),
             Matrix::new(
-                &MEMORY_LANE_SIZE,
-                &(MEMORY_LANE_SIZE + training_set[0].fourier.columns),
+                MEMORY_LANE_SIZE,
+                MEMORY_LANE_SIZE + training_set[0].fourier.columns,
             ),
         ];
 

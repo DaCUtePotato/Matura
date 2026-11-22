@@ -83,12 +83,46 @@ pub fn linear(input: &[f32], weights: &Matrix, biases: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-pub fn scalar(vector: &mut [f32], scalar: f32) {
-    vector.iter_mut().for_each(|s| *s *= scalar);
+pub fn do_attention(outputs: &Matrix, attention: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let mut a: Vec<f32> = vec![];
+
+    for oo in outputs.rows() {
+        a.push(scalar_product(oo, attention))
+    }
+    softmax(&mut a);
+    let mut output: Vec<f32> = vec![0.; outputs.columns];
+    for (i, oo) in outputs.rows().enumerate() {
+        output = add(&output, &scalar(oo, &a[i]));
+    }
+    (output, a)
+}
+
+pub fn calculate_attention_grad(
+    g: &[f32], // Loss from the Classification Head
+    attention: &[f32],
+    outputs: &Matrix,
+    omega: &[f32], // Vector that gets fed to Classification Head
+    alphae: &[f32],
+) -> (Vec<f32>, Matrix) {
+    let gomega = scalar_product(g, omega);
+    let mut out_grad = Matrix::new(outputs.rows, outputs.columns);
+    let mut attention_grad = vec![0.; attention.len()];
+    for (o_i, output) in outputs.rows().enumerate() {
+        let scalar = (scalar_product(g, output) - gomega) * alphae[o_i];
+        for (o_r, outputt) in output.iter().enumerate() {
+            out_grad.set(o_i, o_r, alphae[o_i] * g[o_r] + attention[o_r] * scalar);
+            attention_grad[o_r] += outputt * scalar;
+        }
+    }
+    (attention_grad, out_grad)
+}
+
+pub fn scalar(vector: &[f32], scalar: &f32) -> Vec<f32> {
+    vector.iter().map(|s| s * scalar).collect()
 }
 
 pub fn apply_momentum(gradient: &Matrix, shadow_matrix: &mut Matrix) {
-    scalar(&mut shadow_matrix.data, MOMENTUM_BETA);
+    shadow_matrix.data = scalar(&shadow_matrix.data, &MOMENTUM_BETA);
     shadow_matrix.madd(gradient);
 }
 
@@ -104,8 +138,20 @@ pub fn multiply(a: &[f32], b: &[f32]) -> Vec<f32> {
     a.iter().zip(b.iter()).map(|(a, b)| a * b).collect()
 }
 
+pub fn scalar_product(a: &[f32], b: &[f32]) -> f32 {
+    let mut sum: f32 = 0.;
+    for (i, aa) in a.iter().enumerate() {
+        sum += aa * b[i];
+    }
+    sum
+}
+
 pub fn add(a: &[f32], b: &[f32]) -> Vec<f32> {
     a.iter().zip(b.iter()).map(|(a, b)| a + b).collect()
+}
+
+pub fn subs(a: &[f32], b: &[f32]) -> Vec<f32> {
+    a.iter().zip(b.iter()).map(|(a, b)| a - b).collect()
 }
 
 pub fn average(v: &Matrix) -> Vec<f32> {
@@ -115,7 +161,7 @@ pub fn average(v: &Matrix) -> Vec<f32> {
             *rr += vv[i]
         }
     }
-    scalar(&mut r, 1. / (v.rows as f32));
+    r = scalar(&r, &(1. / (v.rows as f32)));
     r
 }
 
@@ -125,15 +171,19 @@ pub fn concatify(a: &[f32], b: &[f32]) -> Vec<f32> {
     result
 }
 
-pub fn softmax(vector: &[f32]) -> Vec<f32> {
+pub fn softmax(vector: &mut [f32]) {
     let max = vector.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
-    let eed: Vec<f32> = vector.iter().map(|s| (*s - max).exp()).collect();
-    let sum: f32 = eed.iter().sum();
-    eed.iter().map(|s| s / sum).collect()
+    for s in vector.iter_mut() {
+        *s = (*s - max).exp()
+    }
+    let sum: f32 = vector.iter().sum();
+    for s in vector.iter_mut() {
+        *s /= sum
+    }
 }
 
-pub fn xavier_value(rng: &mut ThreadRng, num_inputs: &usize, num_outputs: &usize) -> f32 {
-    let range: f32 = f32::sqrt(6. / (*num_inputs as f32 + *num_outputs as f32));
+pub fn xavier_value(rng: &mut ThreadRng, num_inputs: usize, num_outputs: usize) -> f32 {
+    let range: f32 = f32::sqrt(6. / (num_inputs as f32 + num_outputs as f32));
     rng.sample(Uniform::new(-range, range).unwrap())
 }
 
@@ -191,7 +241,7 @@ impl NN {
     pub fn forward(&self, input: &[f32]) -> Vec<f32> {
         linear(input, &self.weights, &self.biases)
     }
-    pub fn new(num_inputs: &usize, num_outputs: &usize) -> Self {
+    pub fn new(num_inputs: usize, num_outputs: usize) -> Self {
         let mut x = NN {
             weights: Matrix::new(num_outputs, num_inputs),
             biases: vec![],
@@ -222,12 +272,15 @@ impl Matrix {
             data: vec![],
         }
     }
-    pub fn new(rows: &usize, columns: &usize) -> Self {
+    pub fn new(rows: usize, columns: usize) -> Self {
         Matrix {
-            rows: *rows,
-            columns: *columns,
+            rows,
+            columns,
             data: vec![0.; rows * columns],
         }
+    }
+    pub fn get_row(&self, row: usize) -> &[f32] {
+        &self.data[row * self.columns..row * self.columns + self.columns]
     }
     pub fn get(&self, row: usize, column: usize) -> f32 {
         self.data[row * self.columns + column]
@@ -299,6 +352,8 @@ pub struct LSTM {
     t: NN,
     // Output gate
     s3: NN,
+    // Attention vector
+    v: Vec<f32>,
 }
 
 impl LSTM {
@@ -322,15 +377,16 @@ impl LSTM {
         );
         (output, memory_lane)
     }
-    pub fn new(num_inputs: &usize, num_memory_lane: &usize) -> Self {
-        let mut s1 = NN::new(&(num_inputs + num_memory_lane), num_memory_lane);
+    pub fn new(num_inputs: usize, memory_lane_size: usize) -> Self {
+        let mut s1 = NN::new(num_inputs + memory_lane_size, memory_lane_size);
         s1.biases.fill(1.);
 
         LSTM {
             s1,
-            s2: NN::new(&(num_inputs + num_memory_lane), num_memory_lane),
-            t: NN::new(&(num_inputs + num_memory_lane), num_memory_lane),
-            s3: NN::new(&(num_inputs + num_memory_lane), num_memory_lane),
+            s2: NN::new(num_inputs + memory_lane_size, memory_lane_size),
+            t: NN::new(num_inputs + memory_lane_size, memory_lane_size),
+            s3: NN::new(num_inputs + memory_lane_size, memory_lane_size),
+            v: vec![0.; memory_lane_size],
         }
     }
     pub fn training_forward_pass(
@@ -368,7 +424,7 @@ impl LSTM {
         let concatified_size = saved_hidden_states[0].concatified.len();
         let gate_size = saved_hidden_states[0].main_lane.len();
 
-        let mut sum_s1: Matrix = Matrix::new(&gate_size, &concatified_size);
+        let mut sum_s1: Matrix = Matrix::new(gate_size, concatified_size);
         let mut sum_s2: Matrix = sum_s1.clone();
         let mut sum_s3: Matrix = sum_s1.clone();
         let mut sum_t: Matrix = sum_s1.clone();
@@ -507,13 +563,13 @@ impl LSTM {
     }
     pub fn calculate_changes_sum(
         &self,
-        a_t: &[f32],
+        grads: &Matrix,
         saved_hidden_states: &[LSTMHiddenState],
     ) -> SumChanges {
         let concatified_size = saved_hidden_states[0].concatified.len();
         let gate_size = saved_hidden_states[0].main_lane.len();
 
-        let mut sum_s1: Matrix = Matrix::new(&gate_size, &concatified_size);
+        let mut sum_s1: Matrix = Matrix::new(gate_size, concatified_size);
         let mut sum_s2: Matrix = sum_s1.clone();
         let mut sum_s3: Matrix = sum_s1.clone();
         let mut sum_t: Matrix = sum_s1.clone();
@@ -524,9 +580,7 @@ impl LSTM {
         let mut bias_grad_t = bias_grad_s1.clone();
 
         let mut dc_next = vec![0.; gate_size];
-        let mut a_t = a_t.to_vec();
-        scalar(&mut a_t, 1. / (saved_hidden_states.len() as f32));
-        let pool_grad = a_t.clone();
+        let mut a_t = grads.rows().rev().collect::<Vec<&[f32]>>()[0].to_vec(); // Reverse because attention goes from front to back and bptt from back to front
         for (i, state) in saved_hidden_states.iter().rev().enumerate() {
             let c_prev = if i + 1 < saved_hidden_states.len() {
                 saved_hidden_states[saved_hidden_states.len() - i - 2]
@@ -603,23 +657,25 @@ impl LSTM {
 
             let n = state.main_lane.len();
 
-            a_t = add(
-                &add(
+            if i + 1 < saved_hidden_states.len() {
+                a_t = add(
                     &add(
-                        &self.s1.weights.transmult_head(&s1, n),
-                        &self.s2.weights.transmult_head(&s2, n),
+                        &add(
+                            &self.s1.weights.transmult_head(&s1, n),
+                            &self.s2.weights.transmult_head(&s2, n),
+                        ),
+                        &add(
+                            &self.s3.weights.transmult_head(&s3, n),
+                            &self.t.weights.transmult_head(&t, n),
+                        ),
                     ),
-                    &add(
-                        &self.s3.weights.transmult_head(&s3, n),
-                        &self.t.weights.transmult_head(&t, n),
-                    ),
-                ),
-                &pool_grad,
-            )
-            .to_vec()
-            .iter()
-            .map(|s| s.clamp(-0.5, 0.5))
-            .collect();
+                    grads.get_row(i + 1),
+                )
+                .to_vec()
+                .iter()
+                .map(|s| s.clamp(-0.5, 0.5))
+                .collect();
+            }
         }
         SumChanges {
             sum_s1,
@@ -698,9 +754,11 @@ impl ClassificationHead {
         // println!("input size: {:?}", input.len());
         // println!("output size: {:?}", self.n.forward(input).len());
 
-        softmax(&self.n.forward(input))
+        let mut fw = self.n.forward(input);
+        softmax(&mut fw);
+        fw
     }
-    pub fn new(num_memory_lane: &usize, num_classes: &usize) -> Self {
+    pub fn new(num_memory_lane: usize, num_classes: usize) -> Self {
         ClassificationHead {
             n: NN::new(num_memory_lane, num_classes),
         }
@@ -761,7 +819,7 @@ impl ClassificationHead {
             }
             new_loss.push(sum);
         }
-        let mut change_weights: Matrix = Matrix::new(&self.n.weights.rows, &self.n.weights.columns);
+        let mut change_weights: Matrix = Matrix::new(self.n.weights.rows, self.n.weights.columns);
         let mut change_bias: Vec<f32> = vec![];
 
         for i in 0..self.n.weights.rows {
@@ -826,45 +884,51 @@ pub struct LSTMHiddenState {
 #[derive(Debug, PartialEq, Encode, Decode)]
 
 pub struct Model {
-    num_memory_lane: usize,
+    memory_lane_size: usize,
     classification_head: ClassificationHead,
     lstm: LSTM,
 }
 
 impl Model {
-    pub fn new(frame_size: &usize, num_memory_lane: &usize, num_classes: &usize) -> Self {
+    pub fn new(frame_size: usize, memory_lane_size: usize, num_classes: usize) -> Self {
         Model {
-            num_memory_lane: *num_memory_lane,
-            classification_head: ClassificationHead::new(num_memory_lane, num_classes),
-            lstm: LSTM::new(frame_size, num_memory_lane),
+            memory_lane_size,
+            classification_head: ClassificationHead::new(memory_lane_size, num_classes),
+            lstm: LSTM::new(frame_size, memory_lane_size),
         }
     }
     // This is a normal run
     pub fn forward(&self, frames: &Matrix) -> Vec<f32> {
-        let mut memory_lane: Vec<f32> = vec![0.; self.num_memory_lane];
-        let mut main_lane: Vec<f32> = vec![0.; self.num_memory_lane];
-        let mut mean: Matrix = Matrix::initialize();
+        let mut memory_lane: Vec<f32> = vec![0.; self.memory_lane_size];
+        let mut main_lane: Vec<f32> = vec![0.; self.memory_lane_size];
+        let mut outputs: Matrix = Matrix::initialize();
         for frame in frames.rows() {
             (main_lane, memory_lane) =
                 LSTM::forward_pass(&self.lstm, &memory_lane, &main_lane, frame);
-            mean.append(&main_lane)
+            outputs.append(&main_lane)
         }
-        ClassificationHead::forward(&self.classification_head, &average(&mean))
+        ClassificationHead::forward(
+            &self.classification_head,
+            &do_attention(&outputs, &self.lstm.v).0,
+        )
     }
     // This is where u pull all the stuff u need to backprop
     pub fn train_forward(&self, frames: &Matrix) -> (Vec<LSTMHiddenState>, Vec<f32>) {
-        let mut memory_lane: Vec<f32> = vec![0.; self.num_memory_lane];
-        let mut main_lane: Vec<f32> = vec![0.; self.num_memory_lane];
+        let mut memory_lane: Vec<f32> = vec![0.; self.memory_lane_size];
+        let mut main_lane: Vec<f32> = vec![0.; self.memory_lane_size];
         let mut hidden_states: Vec<LSTMHiddenState> = vec![];
-        let mut mean: Matrix = Matrix::initialize();
+        let mut outputs: Matrix = Matrix::initialize();
         for frame in frames.rows() {
             let state = LSTM::training_forward_pass(&self.lstm, &memory_lane, &main_lane, frame);
             memory_lane = state.memory_lane.clone();
             main_lane = state.main_lane.clone();
-            mean.append(&main_lane);
+            outputs.append(&main_lane);
             hidden_states.push(state);
         }
-        let output = ClassificationHead::forward(&self.classification_head, &average(&mean));
+        let output = ClassificationHead::forward(
+            &self.classification_head,
+            &do_attention(&outputs, &self.lstm.v).0,
+        );
         (hidden_states, output)
     }
     // This is where u call the backprops
@@ -916,32 +980,52 @@ impl Model {
                 for s in sample {
                     inputs.append(&s.main_lane);
                 }
+                let (omega, alphae) = do_attention(&inputs, &self.lstm.v);
 
                 let (change_bias, change_weights, first_loss) =
                     ClassificationHead::calculate_change(
                         &self.classification_head,
                         sample_actual,
                         sample_output,
-                        &average(&inputs),
+                        &omega,
                         learning_rate,
                         &(batch_size as i64),
                     );
 
-                let lstm_changes = LSTM::calculate_changes_sum(&self.lstm, &first_loss, sample);
+                let (grad_attention, grad_outputs) =
+                    calculate_attention_grad(&first_loss, &self.lstm.v, &inputs, &omega, &alphae);
+
+                let lstm_changes = LSTM::calculate_changes_sum(&self.lstm, &grad_outputs, sample);
 
                 let sample_loss = loss(sample_output, sample_actual);
-                (change_weights, change_bias, lstm_changes, sample_loss)
+                (
+                    change_weights,
+                    change_bias,
+                    lstm_changes,
+                    sample_loss,
+                    grad_attention,
+                )
             })
             .reduce_with(|mut acc, item| {
                 acc.0.madd(&item.0);
                 acc.1 = add(&acc.1, &item.1);
                 acc.2.add(&item.2);
                 acc.3 += item.3;
+                acc.4 = add(&acc.4, &item.4);
                 acc
             })
             .unwrap();
 
         ClassificationHead::apply_changes(&mut self.classification_head, result.1, result.0);
+
+        self.lstm.v = subs(
+            &self.lstm.v,
+            &result
+                .4
+                .iter()
+                .map(|s| learning_rate * clip(&(s / (batch_size as f32))))
+                .collect::<Vec<f32>>(),
+        );
 
         apply_momentum(&result.2.sum_s1, &mut shadow_gradients[0]);
         apply_momentum(&result.2.sum_s2, &mut shadow_gradients[1]);

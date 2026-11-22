@@ -38,7 +38,7 @@ const BATCH_SIZE: usize = 8;
 // Define training parameters
 const LEARNING_RATE: f32 = 4e-6; // Initial learning rate
 const DEC_CONST: f32 = 0.01; // For short trainings, fairly fast decay; half-life of ~6 epochs
-const MODEL_FILE_PATH: &str = "gender-8kHz-pooled-91.bin";
+const MODEL_FILE_PATH: &str = "./Models/gender-8khZ-pooled-909.bin";
 const DATA: [&str; NUM_CLASSES] = ["class1.bin", "class2.bin"]; // Data for all classes
 const PATIENCE: usize = 5; // How many epochs do you let validation loss be less than a threshold?
 const START_EXP: f32 = 3e-1; // val loss threshold where exponentially decaying lr should start
@@ -55,7 +55,7 @@ const VALIDATION_SPLIT: f32 = 0.2;
 const TEST_SPLIT: f32 = 0.1;
 
 // Running parameters
-const AUDIO_DIR: &str = "test-male.wav";
+const AUDIO_DIR: &str = "./Data/voices/tests/Daniel.wav";
 
 // Plotting
 const GRAPH_FILE_PATH: &str = "graph.svg";
@@ -108,7 +108,7 @@ fn main() {
                     let hanned = hann(&frames);
 
                     // Apply Fourier transform on the "Hanned" windows
-                    let mut fourier: Matrix = Matrix::new(&0, &0);
+                    let mut fourier: Matrix = Matrix::initialize();
                     for frame in hanned {
                         let appendix = norm_vec_complex_log(&ft(frame));
                         fourier.append(&appendix[0..N_BINS]);
@@ -186,7 +186,7 @@ fn main() {
             read_model(MODEL_FILE_PATH)
         } else {
             // Create brand-new model
-            Model::new(&N_BINS, &MEMORY_LANE_SIZE, &NUM_CLASSES)
+            Model::new(N_BINS, MEMORY_LANE_SIZE, NUM_CLASSES)
         };
 
         // Initializing dynamic constants for loop
@@ -282,7 +282,7 @@ fn main() {
         // Apply Hann windowing algorithm on the windows
         let hanned = hann(&frames);
         // Apply Fourier transform on the "Hanned" windows
-        let mut fouriered: Matrix = Matrix::new(&0, &0);
+        let mut fouriered: Matrix = Matrix::initialize();
         for frame in hanned {
             let appendix = norm_vec_complex_log(&ft(frame));
             fouriered.append(&appendix[0..N_BINS]);
@@ -378,7 +378,7 @@ fn main() {
                 batch_size
             );
 
-            let mut model = Model::new(&N_BINS, &memory_lane_size, &NUM_CLASSES);
+            let mut model = Model::new(N_BINS, memory_lane_size, NUM_CLASSES);
             let val_loss = train_and_evaluate_model(
                 &mut model,
                 &training_set,
