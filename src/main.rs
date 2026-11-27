@@ -22,29 +22,65 @@ const HOP_SIZE: usize = FRAME_SIZE / 4;
 const CUTOFF_FREQ: usize = 8000; // Hz; What frequency to cut off from (for human voices 8k is reasonable)
 const SAMPLE_RATE: usize = 44100;
 const N_BINS: usize = CUTOFF_FREQ * FRAME_SIZE / SAMPLE_RATE; // Since the lower half mirrors the upper half
-const LABELS: [[f32; NUM_CLASSES]; NUM_CLASSES] = [[1., 0.], [0., 1.]];
+const LABELS: [[f32; NUM_CLASSES]; NUM_CLASSES] = [
+    [1., 0., 0., 0., 0., 0., 0., 0., 0., 0.],
+    [0., 1., 0., 0., 0., 0., 0., 0., 0., 0.],
+    [0., 0., 1., 0., 0., 0., 0., 0., 0., 0.],
+    [0., 0., 0., 1., 0., 0., 0., 0., 0., 0.],
+    [0., 0., 0., 0., 1., 0., 0., 0., 0., 0.],
+    [0., 0., 0., 0., 0., 1., 0., 0., 0., 0.],
+    [0., 0., 0., 0., 0., 0., 1., 0., 0., 0.],
+    [0., 0., 0., 0., 0., 0., 0., 1., 0., 0.],
+    [0., 0., 0., 0., 0., 0., 0., 0., 1., 0.],
+    [0., 0., 0., 0., 0., 0., 0., 0., 0., 1.],
+];
 
-const WAV_PATHS: [&str; NUM_CLASSES] = ["./voices/males/", "./voices/females/"];
-const TRAINING_SET_PATH: &str = "./dataset/train.bin";
-const VALIDATION_SET_PATH: &str = "./dataset/validation.bin";
-const TEST_SET_PATH: &str = "./dataset/test.bin";
-const ALL_PATH: &str = "class-1-m.bin";
+const WAV_PATHS: [&str; NUM_CLASSES] = [
+    "./Data/AudioMNIST/wav/test/0",
+    "./Data/AudioMNIST/wav/test/1",
+    "./Data/AudioMNIST/wav/test/2",
+    "./Data/AudioMNIST/wav/test/3",
+    "./Data/AudioMNIST/wav/test/4",
+    "./Data/AudioMNIST/wav/test/5",
+    "./Data/AudioMNIST/wav/test/6",
+    "./Data/AudioMNIST/wav/test/7",
+    "./Data/AudioMNIST/wav/test/8",
+    "./Data/AudioMNIST/wav/test/9",
+];
+const TRAINING_SET_PATH: &str = "./Data/AudioMNIST/bin/train.bin";
+const VALIDATION_SET_PATH: &str = "./Data/AudioMNIST/bin/validation.bin";
+const TEST_SET_PATH: &str = "./Data/AudioMNIST/bin/test.bin";
+const ALL_PATH: &str = TEST_SET_PATH;
 
 // Define model parameters
 const MEMORY_LANE_SIZE: usize = 256;
-const NUM_CLASSES: usize = 2;
-const BATCH_SIZE: usize = 8;
+const NUM_CLASSES: usize = 10;
+const END_BATCH_SIZE: usize = 20;
+const INIT_BATCH_SIZE: usize = 8;
 
 // Define training parameters
-const LEARNING_RATE: f32 = 4e-6; // Initial learning rate
-const DEC_CONST: f32 = 0.01; // For short trainings, fairly fast decay; half-life of ~6 epochs
-const MODEL_FILE_PATH: &str = "./Models/gender-8khZ-pooled-909.bin";
-const DATA: [&str; NUM_CLASSES] = ["class1.bin", "class2.bin"]; // Data for all classes
+const LEARNING_RATE: f32 = 5e-5; // Initial learning rate
+const DEC_CONST: f32 = 0.2;
+const MODEL_FILE_PATH: &str = "./Models/mnist-6.bin";
+const DATA: [&str; NUM_CLASSES] = [
+    "class1.bin",
+    "class2.bin",
+    "filler",
+    "filler",
+    "filler",
+    "filler",
+    "filler",
+    "filler",
+    "filler",
+    "filler",
+]; // Data for all classes
 const PATIENCE: usize = 5; // How many epochs do you let validation loss be less than a threshold?
-const START_EXP: f32 = 3e-1; // val loss threshold where exponentially decaying lr should start
+const START_EXP: f32 = 1.1; // val loss threshold where exponentially decaying lr should start
 const MIN_DELTA: f32 = 1e-4; // If validation loss changes less than this over PATIENCE, training will be aborted
-const L2_LAMBDA: f32 = 1e-3;
+const L2_LAMBDA: f32 = 5e-3;
 const MOMENTUM_BETA: f32 = 0.9;
+const FREQUENCY_MASK: usize = N_BINS / 10;
+const TIME_MASK: usize = 8;
 // Use only if using ratio to stop training
 // const VAL_THRESHOLD: f32 = 0.9; // Validation loss ratio threshold
 
@@ -55,7 +91,7 @@ const VALIDATION_SPLIT: f32 = 0.2;
 const TEST_SPLIT: f32 = 0.1;
 
 // Running parameters
-const AUDIO_DIR: &str = "./Data/voices/tests/Daniel.wav";
+const AUDIO_DIR: &str = "./Data/AudioMNIST/testt.m4a";
 
 // Plotting
 const GRAPH_FILE_PATH: &str = "graph.svg";
@@ -75,6 +111,7 @@ fn main() {
     let mut plot = false;
     let mut accuracy = false;
     let mut bo = false;
+    let mut confuzzle = false;
 
     let args: Vec<String> = env::args().collect();
     for arg in args {
@@ -86,6 +123,7 @@ fn main() {
             "plot" => plot = true,
             "accuracy" => accuracy = true,
             "bo" => bo = true,
+            "confuzzle" => confuzzle = true,
             _ => {}
         }
     }
@@ -189,28 +227,17 @@ fn main() {
 
         // Initializing dynamic constants for loop
         let mut running = true; // Always leave this! Even if you're testing!
-        let mut epoch = 1;
+        let mut epoch = 0;
         let mut current_lr = LEARNING_RATE;
         let mut loss_window = [f32::INFINITY; PATIENCE];
         let mut best_val_loss: f32 = f32::INFINITY;
+        let mut batch_size = INIT_BATCH_SIZE;
         println!("Starting training...");
         while running {
             // For testing:
             // for _ in 0..20 {
             // For graphing + information: Write lr to file
             write_to_file(LR_FILE_PATH, &current_lr.to_string());
-
-            // Shuffle training set every epoch
-            training_set.shuffle(rng);
-
-            // Train the model for one epoch, i.e. once through all of the training set
-            train(
-                BATCH_SIZE,
-                current_lr,
-                &training_set,
-                &mut model,
-                Some(&LOSS_FILE_PATH.to_string()),
-            );
 
             // Calculate validation loss after every epoch
             let validation_loss = calculate_validation_loss(
@@ -238,6 +265,10 @@ fn main() {
                 break;
             }
 
+            // To kill or not to kill...
+            // If using ratios:
+            // running = !kill_no_kill_ratios(&loss_window, VAL_THRESHOLD);
+
             // Shift window and add newest val loss
             loss_window.rotate_left(1);
             loss_window[PATIENCE - 1] = validation_loss;
@@ -251,12 +282,25 @@ fn main() {
             // Modify learning rate
             if validation_loss < START_EXP {
                 current_lr = calc_new_lr_exp(LEARNING_RATE, DEC_CONST, epoch);
+                if epoch == 0 {
+                    println!("Threshold passed! Doubled learning rate and batch size!");
+                    current_lr *= 2.;
+                    batch_size = END_BATCH_SIZE;
+                }
                 epoch += 1;
             }
 
-            // To kill or not to kill...
-            // If using ratios:
-            // running = !kill_no_kill_ratios(&loss_window, VAL_THRESHOLD);
+            // Shuffle training set every epoch
+            training_set.shuffle(rng);
+
+            // Train the model for one epoch, i.e. once through all of the training set
+            train(
+                batch_size,
+                current_lr,
+                &training_set,
+                &mut model,
+                Some(&LOSS_FILE_PATH.to_string()),
+            );
         }
         println!(
             "Training stopped. Reason: {}",
@@ -405,5 +449,17 @@ fn main() {
             "Best Hyperparameters: Init LR: {:.1e}, Final LR: {:.1e}, Mem Lane: {}, Batch Size: {}",
             best_params.0, best_params.1, best_params.2, best_params.3
         );
+    }
+    if confuzzle {
+        println!("Reading model...");
+        let model = read_model(MODEL_FILE_PATH);
+        println!("Reading test set...");
+        let data = read_data(TEST_SET_PATH);
+        // TODO: Make it run test set only once and compute the confusion matrices
+        // based on the outputs of that one run
+        println!("Discretening...");
+        println!("Discrete: {:?}", discretely_confuzzled(&model, &data));
+        println!("Not-discretening...");
+        println!("Non-discrete: {:?}", confidently_confuzzled(&model, &data));
     }
 }

@@ -78,7 +78,9 @@ pub fn train(
             let results: Vec<_> = batch
                 .par_iter()
                 .map(|data| {
-                    let (hidden_states, output) = model_ref.train_forward(&data.fourier);
+                    let mut ngjuweomnj = data.fourier.clone();
+                    ngjuweomnj.mask(TIME_MASK, FREQUENCY_MASK);
+                    let (hidden_states, output) = model_ref.train_forward(&ngjuweomnj);
                     (hidden_states, output, data.class.clone())
                 })
                 .collect();
@@ -333,4 +335,44 @@ pub fn read_data(path: &str) -> Vec<Data> {
         bincode::decode_from_slice(&bytes, config::standard()).expect("Failed to decode file");
     data_collection.extend(data_collection_temp);
     data_collection
+}
+
+pub fn discretely_confuzzled(model: &Model, data: &[Data]) -> [[f32; NUM_CLASSES]; NUM_CLASSES] {
+    let stuff: Vec<(usize, usize)> = data
+        .par_iter()
+        .map(|d| {
+            let output = model.forward(&d.fourier);
+            (
+                d.class.iter().position(|&x| x > 0.5).unwrap(),
+                output
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.total_cmp(b))
+                    .map(|(index, _)| index)
+                    .unwrap(),
+            )
+        })
+        .collect();
+    let mut out = [[0.; NUM_CLASSES]; NUM_CLASSES];
+    for (actual, predicted) in stuff {
+        out[actual][predicted] += 1.;
+    }
+    out
+}
+
+pub fn confidently_confuzzled(model: &Model, data: &[Data]) -> [[f32; NUM_CLASSES]; NUM_CLASSES] {
+    let stuff: Vec<(usize, Vec<f32>)> = data
+        .par_iter()
+        .map(|d| {
+            let output = model.forward(&d.fourier);
+            (d.class.iter().position(|&x| x > 0.5).unwrap(), output)
+        })
+        .collect();
+    let mut result = [[0.; NUM_CLASSES]; NUM_CLASSES];
+    for (actual, predicted) in stuff {
+        result[actual] = add(&result[actual], &predicted)
+            .try_into()
+            .expect("Added vector does not have same dimensions as NUM_CLASSES");
+    }
+    result
 }

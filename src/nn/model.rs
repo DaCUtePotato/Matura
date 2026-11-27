@@ -338,6 +338,27 @@ impl Matrix {
         self.rows += 1;
         self.data.extend_from_slice(vector);
     }
+
+    pub fn mask(&mut self, max_t: usize, max_f: usize) {
+        let mut rng = rand::rng();
+        let end = rng.random_range(0..=max_t.min(self.rows));
+        let start = rng.random_range(0..=self.rows - end);
+
+        for row in start..start + end {
+            for column in 0..self.columns {
+                self.set(row, column, 0.);
+            }
+        }
+
+        let end = rng.random_range(0..=max_f.min(self.columns));
+        let start = rng.random_range(0..=self.columns - end);
+
+        for row in 0..self.rows {
+            for column in start..start + end {
+                self.set(row, column, 0.);
+            }
+        }
+    }
 }
 
 #[allow(clippy::upper_case_acronyms)]
@@ -659,7 +680,7 @@ impl LSTM {
 
             dc_next = multiply(&c, &state.s1)
                 .iter()
-                .map(|s| s.clamp(-0.5, 0.5))
+                .map(|s| s.clamp(-5., 5.))
                 .collect();
 
             let n = state.main_lane.len();
