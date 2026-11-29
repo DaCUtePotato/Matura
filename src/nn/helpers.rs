@@ -376,3 +376,136 @@ pub fn confidently_confuzzled(model: &Model, data: &[Data]) -> [[f32; NUM_CLASSE
     }
     result
 }
+
+pub fn do_training(
+    mut model: Model,
+    validation_set: &[Data],
+    training_set: &mut [Data],
+    learning_rate: f32,
+    dec_const: f32,
+    verbose: bool,
+    save: bool,
+) -> f32 {
+    let rng = &mut rng();
+    // Initializing dynamic constants for loop
+    let mut running = true; // Always leave this! Even if you're testing!
+    let mut epoch = 0;
+    let mut current_lr = learning_rate;
+    let mut loss_window = [f32::INFINITY; PATIENCE];
+    let mut best_val_loss: f32 = f32::INFINITY;
+    let mut batch_size = INIT_BATCH_SIZE;
+
+    if verbose {
+        println!("Starting training...");
+    }
+
+    while running {
+        // For testing:
+        // for _ in 0..20 {
+        // For graphing + information: Write lr to file
+        if save {
+            write_to_file(LR_FILE_PATH, &current_lr.to_string());
+        }
+
+        // Calculate validation loss after every epoch
+        let validation_loss = calculate_validation_loss(
+            &model,
+            validation_set,
+            Some(&VAL_LOSS_FILE_PATH.to_string()),
+        );
+
+        // Save checkpoint if current val loss is the best
+        if save && validation_loss < best_val_loss {
+            save_model(&model, MODEL_FILE_PATH);
+            best_val_loss = validation_loss;
+        }
+
+        // Terminate if current val loss is worse than any before it
+        if loss_window
+            .iter()
+            .filter(|&x| x - validation_loss < MIN_DELTA)
+            .count()
+            == PATIENCE
+        {
+            if verbose {
+                println!("Validation loss {}", validation_loss);
+                println!("Model in danger of overfitting/underperforming, terminating training");
+            }
+            running = false;
+            break;
+        }
+
+        // To kill or not to kill...
+        // If using ratios:
+        // running = !kill_no_kill_ratios(&loss_window, VAL_THRESHOLD);
+
+        // Shift window and add newest val loss
+        loss_window.rotate_left(1);
+        loss_window[PATIENCE - 1] = validation_loss;
+
+        if verbose {
+            println!(
+                "Validation loss: {}, ∆: {}",
+                validation_loss,
+                validation_loss - loss_window[PATIENCE - 2]
+            );
+        }
+
+        // Modify learning rate
+        if validation_loss < START_EXP {
+            current_lr = calc_new_lr_exp(LEARNING_RATE, dec_const, epoch);
+            if epoch == 0 {
+                if verbose {
+                    println!("Threshold passed! Doubled learning rate and batch size!");
+                }
+                current_lr *= 2.;
+                batch_size = END_BATCH_SIZE;
+            }
+            epoch += 1;
+        }
+
+        // Shuffle training set every epoch
+        training_set.shuffle(rng);
+
+        // Train the model for one epoch, i.e. once through all of the training set
+        train(
+            batch_size,
+            current_lr,
+            training_set,
+            &mut model,
+            Some(&LOSS_FILE_PATH.to_string()),
+        );
+    }
+    if verbose {
+        println!(
+            "Training stopped. Reason: {}",
+            if running {
+                "Inexplicable... Perhaps some bits got changed cosmically..."
+            } else {
+                "Validation loss difference did not meet expectations..."
+            }
+        );
+    }
+    // Load test set for accuracy calculation (more memory-friendly maybe)
+    let test_set = if SPLIT_DATA {
+        &read_data(TEST_SET_PATH)
+    } else {
+        validation_set
+    };
+
+    let accuracy = calc_accuracy(&model, test_set);
+
+    if verbose {
+        // Print accuracy
+        println!("Accuracy: {}", accuracy);
+    }
+    accuracy
+}
+pub fn load_sets() -> (Vec<Data>, Vec<Data>) {
+    if SPLIT_DATA {
+        (read_data(TRAINING_SET_PATH), read_data(VALIDATION_SET_PATH))
+    } else {
+        let split = split_data(read_all_data(&DATA));
+        (split.0, split.1)
+    }
+}

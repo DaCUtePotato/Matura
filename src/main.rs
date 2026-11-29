@@ -1,6 +1,6 @@
 // Imports...
+use crate::bo::bo::*;
 use crate::fourier::{fft::*, split_audio::*};
-use crate::nn::bo_helpers::*;
 use crate::nn::helpers::*;
 use crate::nn::model::*;
 use bincode::config;
@@ -12,6 +12,7 @@ use std::fs;
 // For multi-threading
 use rayon::prelude::*;
 
+mod bo;
 mod fourier;
 mod nn;
 
@@ -98,6 +99,15 @@ const GRAPH_FILE_PATH: &str = "graph.svg";
 const LOSS_FILE_PATH: &str = "losses";
 const VAL_LOSS_FILE_PATH: &str = "validation_losses";
 const LR_FILE_PATH: &str = "lr";
+
+// BO
+const GP_FILE_PATH: &str = "gp.bin";
+const TRIALS: usize = 30;
+const SAMPLES: usize = 500;
+const START: usize = 3;
+const SIGMA: f64 = 1.;
+const ALPHA: f64 = 1.;
+const L: f64 = 0.4;
 
 fn main() {
     // Check that splits add up to <= 100%
@@ -214,111 +224,23 @@ fn main() {
             (split.0, split.1)
         };
 
-        let rng = &mut rand::rng();
-
         // Create model
-        let mut model = if train_continue {
+        let model = if train_continue {
             // Read and load existing model
             read_model(MODEL_FILE_PATH)
         } else {
             // Create brand-new model
             Model::new(N_BINS, MEMORY_LANE_SIZE, NUM_CLASSES)
         };
-
-        // Initializing dynamic constants for loop
-        let mut running = true; // Always leave this! Even if you're testing!
-        let mut epoch = 0;
-        let mut current_lr = LEARNING_RATE;
-        let mut loss_window = [f32::INFINITY; PATIENCE];
-        let mut best_val_loss: f32 = f32::INFINITY;
-        let mut batch_size = INIT_BATCH_SIZE;
-        println!("Starting training...");
-        while running {
-            // For testing:
-            // for _ in 0..20 {
-            // For graphing + information: Write lr to file
-            write_to_file(LR_FILE_PATH, &current_lr.to_string());
-
-            // Calculate validation loss after every epoch
-            let validation_loss = calculate_validation_loss(
-                &model,
-                &validation_set,
-                Some(&VAL_LOSS_FILE_PATH.to_string()),
-            );
-
-            // Save checkpoint if current val loss is the best
-            if validation_loss < best_val_loss {
-                save_model(&model, MODEL_FILE_PATH);
-                best_val_loss = validation_loss;
-            }
-
-            // Terminate if current val loss is worse than any before it
-            if loss_window
-                .iter()
-                .filter(|&x| x - validation_loss < MIN_DELTA)
-                .count()
-                == PATIENCE
-            {
-                println!("Validation loss {}", validation_loss);
-                println!("Model in danger of overfitting/underperforming, terminating training");
-                running = false;
-                break;
-            }
-
-            // To kill or not to kill...
-            // If using ratios:
-            // running = !kill_no_kill_ratios(&loss_window, VAL_THRESHOLD);
-
-            // Shift window and add newest val loss
-            loss_window.rotate_left(1);
-            loss_window[PATIENCE - 1] = validation_loss;
-
-            println!(
-                "Validation loss: {}, ∆: {}",
-                validation_loss,
-                validation_loss - loss_window[PATIENCE - 2]
-            );
-
-            // Modify learning rate
-            if validation_loss < START_EXP {
-                current_lr = calc_new_lr_exp(LEARNING_RATE, DEC_CONST, epoch);
-                if epoch == 0 {
-                    println!("Threshold passed! Doubled learning rate and batch size!");
-                    current_lr *= 2.;
-                    batch_size = END_BATCH_SIZE;
-                }
-                epoch += 1;
-            }
-
-            // Shuffle training set every epoch
-            training_set.shuffle(rng);
-
-            // Train the model for one epoch, i.e. once through all of the training set
-            train(
-                batch_size,
-                current_lr,
-                &training_set,
-                &mut model,
-                Some(&LOSS_FILE_PATH.to_string()),
-            );
-        }
-        println!(
-            "Training stopped. Reason: {}",
-            if running {
-                "Inexplicable... Perhaps some bits got changed cosmically..."
-            } else {
-                "Validation loss difference did not meet expectations..."
-            }
+        do_training(
+            model,
+            &validation_set,
+            &mut training_set,
+            LEARNING_RATE,
+            DEC_CONST,
+            true,
+            true,
         );
-        // Load test set for accuracy calculation (more memory-friendly maybe)
-        let test_set = if SPLIT_DATA {
-            read_data(TEST_SET_PATH)
-        } else {
-            validation_set
-        };
-
-        // Print accuracy
-        println!("Accuracy: {}", calc_accuracy(&model, &test_set));
     }
     if run {
         // Read WAV file and apply framing
@@ -362,104 +284,12 @@ fn main() {
         //     calculate_validation_loss(&model, &data, None)
         // )
     }
-    // COMPLETELY LLM-GENERATED!!!!
     if bo {
-        // Define hyperparameter search bounds
-        let lr_init_range = (-3.0, -2.0);
-        let lr_final_range = (-6.0, -4.0);
-        let memory_lane_options: Vec<usize> = vec![64, 128, 256, 512, 1024];
-        let batch_size_options: Vec<usize> = vec![1, 4, 8];
-
-        let total_trials = 30;
-        let initial_random_trials = 5;
-
-        let mut evaluated_x: Vec<Vec<f32>> = Vec::new();
-        let mut evaluated_y: Vec<f32> = Vec::new();
-
-        let mut best_val_loss = f32::INFINITY;
-        let mut best_params = (1e-3, 1e-5, 512, 4);
-
-        let (training_set, validation_set, _) = if SPLIT_DATA {
-            (
-                read_data(TRAINING_SET_PATH),
-                read_data(VALIDATION_SET_PATH),
-                read_data(TEST_SET_PATH),
-            )
-        } else {
-            // Read data from files
-            let data = read_all_data(&DATA);
-            // Split data into training and validation sets
-            split_data(data)
+        let ranges: Ranges = Ranges {
+            lr_range: (0.2, 0.5),
+            lane_range: vec![64, 128, 256],
+            dec_range: (0.05, 0.3),
         };
-
-        for trial in 0..total_trials {
-            let current_params = if trial < initial_random_trials {
-                sample_random_hyperparameters(
-                    lr_init_range,
-                    lr_final_range,
-                    &memory_lane_options,
-                    &batch_size_options,
-                )
-            } else {
-                suggest_next_hyperparameters(
-                    &evaluated_x,
-                    &evaluated_y,
-                    lr_init_range,
-                    lr_final_range,
-                    &memory_lane_options,
-                    &batch_size_options,
-                )
-            };
-
-            let (init_lr, final_lr, memory_lane_size, batch_size) = current_params;
-
-            println!(
-                "\n--- Trial {}/{} --- [Init LR: {:.1e}, Final LR: {:.1e}, Mem Lane: {}, Batch: {}]",
-                trial + 1,
-                total_trials,
-                init_lr,
-                final_lr,
-                memory_lane_size,
-                batch_size
-            );
-
-            let mut model = Model::new(N_BINS, memory_lane_size, NUM_CLASSES);
-            let val_loss = train_and_evaluate_model(
-                &mut model,
-                &training_set,
-                &validation_set,
-                init_lr,
-                batch_size,
-            );
-
-            let x_vector = encode_hyperparameters(init_lr, final_lr, memory_lane_size, batch_size);
-            evaluated_x.push(x_vector);
-            evaluated_y.push(val_loss);
-
-            if val_loss < best_val_loss {
-                best_val_loss = val_loss;
-                best_params = current_params;
-                save_model(&model, MODEL_FILE_PATH);
-                println!("New best validation loss achieved: {:.4}", val_loss);
-            }
-        }
-
-        println!("\n[BO Complete] Best Validation Loss: {:.4}", best_val_loss);
-        println!(
-            "Best Hyperparameters: Init LR: {:.1e}, Final LR: {:.1e}, Mem Lane: {}, Batch Size: {}",
-            best_params.0, best_params.1, best_params.2, best_params.3
-        );
-    }
-    if confuzzle {
-        println!("Reading model...");
-        let model = read_model(MODEL_FILE_PATH);
-        println!("Reading test set...");
-        let data = read_data(TEST_SET_PATH);
-        // TODO: Make it run test set only once and compute the confusion matrices
-        // based on the outputs of that one run
-        println!("Discretening...");
-        println!("Discrete: {:?}", discretely_confuzzled(&model, &data));
-        println!("Not-discretening...");
-        println!("Non-discrete: {:?}", confidently_confuzzled(&model, &data));
+        optimize(&ranges, TRIALS, SAMPLES, START, SIGMA, ALPHA, L);
     }
 }
