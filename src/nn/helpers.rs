@@ -379,13 +379,15 @@ pub fn confidently_confuzzled(model: &Model, data: &[Data]) -> [[f32; NUM_CLASSE
 
 pub fn do_training(
     mut model: Model,
-    validation_set: &[Data],
-    training_set: &mut [Data],
+    sets: (&mut [Data], &[Data]),
+    test_set_path: &str,
     learning_rate: f32,
     dec_const: f32,
     verbose: bool,
     save: bool,
 ) -> f32 {
+    let training_set = sets.0;
+    let validation_set = sets.1;
     let rng = &mut rng();
     // Initializing dynamic constants for loop
     let mut running = true; // Always leave this! Even if you're testing!
@@ -394,6 +396,7 @@ pub fn do_training(
     let mut loss_window = [f32::INFINITY; PATIENCE];
     let mut best_val_loss: f32 = f32::INFINITY;
     let mut batch_size = INIT_BATCH_SIZE;
+    let mut best_model: Model = Model::initialize();
 
     if verbose {
         println!("Starting training...");
@@ -415,9 +418,12 @@ pub fn do_training(
         );
 
         // Save checkpoint if current val loss is the best
-        if save && validation_loss < best_val_loss {
-            save_model(&model, MODEL_FILE_PATH);
-            best_val_loss = validation_loss;
+        if validation_loss < best_val_loss {
+            if save {
+                save_model(&model, MODEL_FILE_PATH);
+                best_val_loss = validation_loss;
+            }
+            best_model = model.clone();
         }
 
         // Terminate if current val loss is worse than any before it
@@ -480,7 +486,7 @@ pub fn do_training(
         println!(
             "Training stopped. Reason: {}",
             if running {
-                "Inexplicable... Perhaps some bits got changed cosmically..."
+                "Inexplicable... Perhaps some bits were flipped cosmically..."
             } else {
                 "Validation loss difference did not meet expectations..."
             }
@@ -488,12 +494,12 @@ pub fn do_training(
     }
     // Load test set for accuracy calculation (more memory-friendly maybe)
     let test_set = if SPLIT_DATA {
-        &read_data(TEST_SET_PATH)
+        &read_data(test_set_path)
     } else {
         validation_set
     };
 
-    let accuracy = calc_accuracy(&model, test_set);
+    let accuracy = calc_accuracy(&best_model, test_set);
 
     if verbose {
         // Print accuracy

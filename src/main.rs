@@ -54,15 +54,15 @@ const TEST_SET_PATH: &str = "./Data/AudioMNIST/bin/test.bin";
 const ALL_PATH: &str = TEST_SET_PATH;
 
 // Define model parameters
-const MEMORY_LANE_SIZE: usize = 256;
+const MEMORY_LANE_SIZE: usize = 64;
 const NUM_CLASSES: usize = 10;
 const END_BATCH_SIZE: usize = 20;
 const INIT_BATCH_SIZE: usize = 8;
 
 // Define training parameters
-const LEARNING_RATE: f32 = 5e-5; // Initial learning rate
+const LEARNING_RATE: f32 = 3.3e-1; // Initial learning rate
 const DEC_CONST: f32 = 0.2;
-const MODEL_FILE_PATH: &str = "./Models/mnist-6.bin";
+const MODEL_FILE_PATH: &str = "./Models/mnist-7.bin";
 const DATA: [&str; NUM_CLASSES] = [
     "class1.bin",
     "class2.bin",
@@ -122,6 +122,9 @@ fn main() {
     let mut accuracy = false;
     let mut bo = false;
     let mut confuzzle = false;
+
+    // let gp = read_gp(GP_FILE_PATH);
+    // println!("Data: {:?}", gp.data);
 
     let args: Vec<String> = env::args().collect();
     for arg in args {
@@ -234,8 +237,8 @@ fn main() {
         };
         do_training(
             model,
-            &validation_set,
-            &mut training_set,
+            (&mut training_set, &validation_set),
+            TEST_SET_PATH,
             LEARNING_RATE,
             DEC_CONST,
             true,
@@ -286,10 +289,26 @@ fn main() {
     }
     if bo {
         let ranges: Ranges = Ranges {
-            lr_range: (0.2, 0.5),
-            lane_range: vec![64, 128, 256],
+            lr_range: (0.2, 2.0),
+            lane_range: vec![32, 64, 128],
             dec_range: (0.05, 0.3),
         };
         optimize(&ranges, TRIALS, SAMPLES, START, SIGMA, ALPHA, L);
+    }
+    if confuzzle {
+        println!("Reading model...");
+        let model = read_model(MODEL_FILE_PATH);
+        println!("Reading test set...");
+        let data = read_data(TEST_SET_PATH);
+        println!("Running discrete matrix calculation...");
+        println!(
+            "Discrete matrix: {:?}",
+            discretely_confuzzled(&model, &data)
+        );
+        println!("Running confidence matrix calculation...");
+        println!(
+            "Confidence matrix: {:?}",
+            confidently_confuzzled(&model, &data)
+        );
     }
 }

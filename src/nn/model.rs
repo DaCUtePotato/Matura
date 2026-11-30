@@ -256,6 +256,18 @@ impl NN {
         }
         x
     }
+    pub fn initialize() -> Self {
+        NN {
+            weights: Matrix::initialize(),
+            biases: vec![],
+        }
+    }
+    pub fn clone(&self) -> Self {
+        NN {
+            weights: self.weights.clone(),
+            biases: self.biases.clone(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Encode, Decode)]
@@ -408,6 +420,24 @@ impl LSTM {
             t: NN::new(num_inputs + memory_lane_size, memory_lane_size),
             s3: NN::new(num_inputs + memory_lane_size, memory_lane_size),
             v: vec![0.; memory_lane_size],
+        }
+    }
+    pub fn initialize() -> Self {
+        LSTM {
+            s1: NN::initialize(),
+            s2: NN::initialize(),
+            t: NN::initialize(),
+            s3: NN::initialize(),
+            v: vec![],
+        }
+    }
+    pub fn clone(&self) -> Self {
+        LSTM {
+            s1: self.s1.clone(),
+            s2: self.s2.clone(),
+            t: self.t.clone(),
+            s3: self.s3.clone(),
+            v: self.v.clone(),
         }
     }
     pub fn training_forward_pass(
@@ -791,6 +821,14 @@ impl ClassificationHead {
             n: NN::new(num_memory_lane, num_classes),
         }
     }
+    pub fn initialize() -> Self {
+        ClassificationHead {
+            n: NN::initialize(),
+        }
+    }
+    pub fn clone(&self) -> Self {
+        ClassificationHead { n: self.n.clone() }
+    }
     // Backprop for the ClassificationHead
     pub fn gitgud(
         &mut self,
@@ -923,6 +961,20 @@ impl Model {
             memory_lane_size,
             classification_head: ClassificationHead::new(memory_lane_size, num_classes),
             lstm: LSTM::new(frame_size, memory_lane_size),
+        }
+    }
+    pub fn initialize() -> Self {
+        Model {
+            memory_lane_size: 0,
+            classification_head: ClassificationHead::initialize(),
+            lstm: LSTM::initialize(),
+        }
+    }
+    pub fn clone(&self) -> Self {
+        Model {
+            memory_lane_size: self.memory_lane_size,
+            classification_head: self.classification_head.clone(),
+            lstm: self.lstm.clone(),
         }
     }
     // This is a normal run

@@ -5,7 +5,7 @@ use statrs::distribution::{Continuous, ContinuousCDF, Normal};
 
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub struct GP {
-    data: Vec<(Vec<f32>, f32)>,
+    pub data: Vec<(Vec<f32>, f32)>,
     sigma: f64,
     alpha: f64,
     l: f64,
@@ -156,8 +156,8 @@ pub fn optimize(
         // Train and get accuracy
         let acc = do_training(
             model,
-            &validation_set,
-            &mut training_set,
+            (&mut training_set, &validation_set),
+            VALIDATION_SET_PATH, // Calculate acc on val set because otherwise it would inflate test acc
             hypers.lr,
             hypers.dec_const,
             false,
@@ -280,6 +280,13 @@ impl Matrixf64 {
 pub fn save_gp(gp: &GP, path: &str) {
     let bytes = bincode::encode_to_vec(gp, config::standard()).expect("Failed to encode GP");
     fs::write(path, bytes).expect("Failed to write file");
+}
+
+pub fn read_gp(path: &str) -> GP {
+    let bytes = fs::read(path).expect("Failed to read file");
+    let (gp, _): (GP, usize) =
+        bincode::decode_from_slice(&bytes, config::standard()).expect("Failed to decode");
+    gp
 }
 
 pub struct Hyper {
