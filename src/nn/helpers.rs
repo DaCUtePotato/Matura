@@ -143,8 +143,13 @@ pub fn plot_losses(
     let val_losses = read_floats(val_losses_file_path);
     let lr_values = read_floats(lr_file_path);
 
-    // Ensure num_epochs accurately reflects the full duration
-    let num_epochs = val_losses.len().max(lr_values.len());
+    // Val losses include the pre-training point (epoch 0),
+    // so the number of trained epochs is one less than the number of entries.
+    let num_epochs = val_losses
+        .len()
+        .max(lr_values.len())
+        .saturating_sub(1)
+        .max(1);
     let num_steps = train_losses.len();
 
     // Find min and max values for Losses (Primary Y-axis)
@@ -205,13 +210,10 @@ pub fn plot_losses(
         .label("Train Loss")
         .legend(|(x, y)| PathElement::new(vec![(x, y), (x + 20, y)], BLUE.mix(0.6)));
 
-    // Plot validation loss (Primary axis)
+    // Plot validation loss (Primary axis), starting at epoch 0
     chart
         .draw_series(LineSeries::new(
-            val_losses
-                .iter()
-                .enumerate()
-                .map(|(j, &y)| ((j + 1) as f32, y)),
+            val_losses.iter().enumerate().map(|(j, &y)| (j as f32, y)),
             &RED,
         ))?
         .label("Val Loss")

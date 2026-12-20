@@ -95,7 +95,7 @@ pub fn minmax(v: &mut [f32], min: f32, max: f32) {
         }
     } else {
         for x in v.iter_mut() {
-            let r = (*x - min) / (max - min);
+            let r = (*x - min) / range;
             *x = if r.is_finite() && !r.is_nan() { r } else { 0. };
         }
     }

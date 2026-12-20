@@ -37,16 +37,16 @@ const LABELS: [[f32; NUM_CLASSES]; NUM_CLASSES] = [
 ];
 
 const WAV_PATHS: [&str; NUM_CLASSES] = [
-    "./Data/AudioMNIST/wav/test/0",
-    "./Data/AudioMNIST/wav/test/1",
-    "./Data/AudioMNIST/wav/test/2",
-    "./Data/AudioMNIST/wav/test/3",
-    "./Data/AudioMNIST/wav/test/4",
-    "./Data/AudioMNIST/wav/test/5",
-    "./Data/AudioMNIST/wav/test/6",
-    "./Data/AudioMNIST/wav/test/7",
-    "./Data/AudioMNIST/wav/test/8",
-    "./Data/AudioMNIST/wav/test/9",
+    "./Data/free-spoken-digit/wav/0",
+    "./Data/free-spoken-digit/wav/1",
+    "./Data/free-spoken-digit/wav/2",
+    "./Data/free-spoken-digit/wav/3",
+    "./Data/free-spoken-digit/wav/4",
+    "./Data/free-spoken-digit/wav/5",
+    "./Data/free-spoken-digit/wav/6",
+    "./Data/free-spoken-digit/wav/7",
+    "./Data/free-spoken-digit/wav/8",
+    "./Data/free-spoken-digit/wav/9",
 ];
 const TRAINING_SET_PATH: &str = "./Data/AudioMNIST/bin/train.bin";
 const VALIDATION_SET_PATH: &str = "./Data/AudioMNIST/bin/validation.bin";
@@ -54,15 +54,15 @@ const TEST_SET_PATH: &str = "./Data/AudioMNIST/bin/test.bin";
 const ALL_PATH: &str = TEST_SET_PATH;
 
 // Define model parameters
-const MEMORY_LANE_SIZE: usize = 64;
+const MEMORY_LANE_SIZE: usize = 128;
 const NUM_CLASSES: usize = 10;
 const END_BATCH_SIZE: usize = 20;
 const INIT_BATCH_SIZE: usize = 8;
 
 // Define training parameters
-const LEARNING_RATE: f32 = 3.3e-1; // Initial learning rate
-const DEC_CONST: f32 = 0.2;
-const MODEL_FILE_PATH: &str = "./Models/mnist-7.bin";
+const LEARNING_RATE: f32 = 0.007; // Initial learning rate
+const DEC_CONST: f32 = 0.25;
+const MODEL_FILE_PATH: &str = "./Models/mnist-test.bin";
 const DATA: [&str; NUM_CLASSES] = [
     "class1.bin",
     "class2.bin",
@@ -92,7 +92,7 @@ const VALIDATION_SPLIT: f32 = 0.2;
 const TEST_SPLIT: f32 = 0.1;
 
 // Running parameters
-const AUDIO_DIR: &str = "./Data/AudioMNIST/testt.m4a";
+const AUDIO_DIR: &str = "./Data/AudioMNIST/tests/ttest.wav";
 
 // Plotting
 const GRAPH_FILE_PATH: &str = "graph.svg";
@@ -289,9 +289,9 @@ fn main() {
     }
     if bo {
         let ranges: Ranges = Ranges {
-            lr_range: (0.2, 2.0),
+            lr_range: (0.2, 3.0),
             lane_range: vec![32, 64, 128],
-            dec_range: (0.05, 0.3),
+            dec_range: (0.2, 0.5),
         };
         optimize(&ranges, TRIALS, SAMPLES, START, SIGMA, ALPHA, L);
     }
